@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import os
 
 import uvicorn
 from mcp.server.transport_security import TransportSecuritySettings
 
+from atlas_core.auth import BearerTokenAuth
 from atlas_core.server import SERVER_NAME, build_server
 from atlas_core.telemetry import setup_logging, setup_tracing
 
@@ -29,6 +31,15 @@ def main() -> None:
         transport_security=security,
         host="0.0.0.0",
     )
+
+    token = os.environ.get("ATLAS_CORE_TOKEN")
+    if token:
+        app = BearerTokenAuth(app, token)
+    elif os.environ.get("ATLAS_AUTH_DISABLED") != "1":
+        raise SystemExit("ATLAS_CORE_TOKEN is not set (set ATLAS_AUTH_DISABLED=1 to run without auth locally)")
+    else:
+        logging.getLogger(__name__).warning("Running WITHOUT auth (ATLAS_AUTH_DISABLED=1)")
+
     uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")), log_level="info")
 
 

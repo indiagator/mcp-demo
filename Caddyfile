@@ -1,0 +1,35 @@
+# TLS + path routing. MCP_HOST is the public name (on EC2: <ip-with-dashes>.sslip.io, which
+# Let's Encrypt can issue for; locally: localhost, served from Caddy's own CA).
+# Only 443 is open on EC2, so the certificate comes via the TLS-ALPN challenge.
+
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$MCP_HOST} {
+	encode gzip
+
+	# /core/mcp -> core:8000/mcp, /core/healthz -> core:8000/healthz
+	handle_path /core/* {
+		reverse_proxy {
+			# All core replicas, re-resolved from Docker DNS. Round-robin, no sticky sessions.
+			dynamic a core 8000 {
+				refresh 5s
+			}
+			lb_policy round_robin
+			lb_retries 1
+			# Mcp-Method / Mcp-Name / MCP-Protocol-Version / Authorization pass through untouched.
+		}
+	}
+
+	handle {
+		respond "atlas mcp lab: try /core/healthz" 404
+	}
+
+	log {
+		output stderr
+		format console
+	}
+}

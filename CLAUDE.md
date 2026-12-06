@@ -8,7 +8,8 @@ extensions and a custom vendor extension.
 Owner: Prateek (Tech Miristan). The lab doubles as teaching material for the
 Advanced Enterprise MCP course, so keep the code readable, commented and easy to demo.
 
-**Status:** the layout in §1 is the *target*. Built so far: `servers/core` (tests pass; no compose/Caddy yet). Before
+**Status:** the layout in §1 is the *target*. Built so far: `servers/core` (+ bearer auth), root compose/Caddyfile
+(caddy → 2× core → redis), `clients/smoke.py`, `infra/` (AWS CLI scripts), CI/CD (`.github/workflows/ci.yml`). Before
 running a command from this file, check that the files it needs exist. Remote:
 `origin` → https://github.com/indiagator/mcp-demo.git (branch `master`). Update this line as pieces land.
 
@@ -48,9 +49,14 @@ mcp-demo/
 ├── docker-compose.yml          # all servers + redis + otel + caddy
 ├── Caddyfile                   # TLS + path routing
 ├── .env.example
+├── .github/workflows/ci.yml    # test → arm64 image to GHCR → deploy over SSM → live smoke test
 ├── infra/
-│   ├── terraform/              # EC2, SG, IAM role (SSM), EIP, Route53 record
-│   └── scripts/bootstrap.sh    # docker, compose, ssm agent, swap
+│   ├── config.sh               # region, names, instance type (sourced by the scripts)
+│   └── scripts/
+│       ├── provision.sh        # one-time AWS CLI setup: SSM params, IAM, SG (no instance)
+│       ├── user-data.sh        # every new instance: docker, compose, swap, git clone, 8 h self-terminate
+│       ├── deploy-on-box.sh    # on the instance: write .env from SSM, compose pull/up, wait healthy
+│       └── lab.sh              # up / down / deploy / smoke / status / url (behind the Makefile)
 ├── servers/
 │   ├── core/                   # Python v2: tools/resources/prompts, handles, caching, MRTR
 │   ├── tasks/                  # Python v2: Tasks extension (long-running work)
@@ -60,6 +66,7 @@ mcp-demo/
 │   ├── vendor-ext/             # Python v2: custom extension `com.techmiristan/audit`
 │   └── legacy-v1/              # Python v1 SDK (mcp<2), 2025-11-25, for comparison
 ├── clients/
+│   ├── smoke.py                # live smoke test (CI after deploy, and `make up`)
 │   ├── probe.py                # Python v2 Client: discover, list, call, custom extension requests
 │   └── loadtest.py             # round-robin / statelessness test across replicas
 ├── skills/                     # source SKILL.md folders served by servers/skills
@@ -86,16 +93,17 @@ Each server has its own `Dockerfile`, `README.md` and `tests/`, and a health end
 The domain is Atlas Corp (from the course): employees, training batches, assets and
 tickets. Use SQLite seed data in each container; keep it small and deterministic.
 
-`core` runs as **3 replicas** behind Caddy round-robin to prove statelessness.
+`core` runs as **2 replicas** (1 GB box) behind Caddy round-robin to prove statelessness.
 
 ---
 
 ## 3. Local development
 
 ```bash
-cp .env.example .env
-docker compose up --build            # everything
-docker compose up core redis otel    # a subset
+cp .env.example .env                 # fill in the two secrets
+make local                           # caddy + 2x core + redis at https://localhost:8443/core/mcp
+MCP_BASE_URL=https://localhost:8443 ATLAS_CORE_TOKEN=... uv run clients/smoke.py --insecure
+make local-down
 
 # Python servers: each has its own pyproject.toml and uv-managed .venv.
 # legacy-v1 pins mcp<2 while the others use mcp>=2, so they cannot share one interpreter;
@@ -122,20 +130,39 @@ Tests each server must have:
 
 ## 4. Deploying to EC2
 
-Target: **one** instance, kept cheap and stoppable.
+One dedicated, disposable instance that **exists only during a lab session**: `make up` launches a fresh
+one, `make down` **terminates** it and its 8 GB volume is deleted with it (nothing on the box is durable:
+Redis data and certificates start empty each session). An 8 h self-terminate in `user-data.sh` catches a
+forgotten `make down`. No CloudFront, load balancer, Elastic IP, NAT, domain or registry bill.
 
-- Region `ap-south-1` (Mumbai). Ubuntu 24.04, `t3.medium` (or `t4g.medium` with arm64 images), 30 GB gp3.
-- **No SSH key / port 22.** Use SSM Session Manager (IAM instance role with `AmazonSSMManagedInstanceCore`).
-- Security group: inbound 80/443 only. Events webhook callbacks go out over 443.
-- Elastic IP + DNS record `mcp-lab.<domain>` → Caddy obtains a Let's Encrypt certificate automatically.
-- Secrets (bearer tokens, OAuth client secrets, webhook HMAC keys) in SSM Parameter Store,
-  pulled into `.env` at boot by `bootstrap.sh`.
-- Deploy: `terraform apply` → SSM into the box → `git pull && docker compose up -d --build`.
-- Observability: OTel Collector → Jaeger (bound to localhost only; view through an SSM port-forward).
-- Cost guardrail: an AWS Budget alert at a small monthly amount, and `make stop` / `make start` targets that stop the instance between sessions.
+- `ap-south-1`, **t4g.micro** (arm64, 1 GB + 1 GB swap), Amazon Linux 2023, 8 GB encrypted gp3,
+  standard CPU credits (no surplus-credit charges), IMDSv2 only. Tag `Project=mcp-demo`.
+- **No SSH / no port 22.** Shell and deploys go through SSM. Security group `mcp-demo-sg`: inbound **443 only**.
+- **No Elastic IP**: every instance gets a new public IP. The URL is `https://<ip-with-dashes>.sslip.io/core/mcp`;
+  Caddy gets a Let's Encrypt certificate for it via TLS-ALPN on 443. `make up` re-registers the new URL with Claude Code.
+- Secrets live only in SSM Parameter Store (`/mcp-demo/ATLAS_REQUEST_STATE_KEY`, `/mcp-demo/ATLAS_CORE_TOKEN`);
+  `deploy-on-box.sh` writes them into `/opt/mcp-demo/.env` (mode 600) on each deploy.
+- IAM: the instance role reads `/mcp-demo/*` only. `mcp-demo-github-deploy` is assumable only by GitHub Actions
+  (OIDC) on `indiagator/mcp-demo` `master`, may `ssm:SendCommand` only to instances tagged `Project=mcp-demo`,
+  and read the core token for the smoke test. No AWS keys are stored in GitHub.
+- Images: built on GitHub's arm64 runner, pushed to `ghcr.io/indiagator/mcp-demo-core:{sha,latest}`
+  (free for a public repo; the package must be public so the box can pull anonymously).
+
+```bash
+make provision   # once: SSM params, IAM roles, SG (all free while idle); sets GitHub variable AWS_DEPLOY_ROLE_ARN
+make up          # session start: launch EC2 (~3 min), deploy latest, smoke-test, `claude mcp add atlas-core ...`
+make down        # session end: terminate EC2 + volume, remove the Claude Code entry
+make status | url | smoke | deploy
+```
+
+CI/CD on every push to `master`: tests → arm64 image → if the instance is running, deploy that sha over
+SSM and run `clients/smoke.py` against the live URL; if no instance is up, deploy is skipped and the
+next `make up` picks up `latest`.
 
 Caddy routes by path (`/core/*` → core replicas, etc.), keeps the `Mcp-Method`, `Mcp-Name` and
 `MCP-Protocol-Version` headers, and does **not** add sticky sessions.
+
+Not deployed yet (too big for 1 GB, add when needed): OTel Collector / Jaeger, the other servers.
 
 ---
 
@@ -143,9 +170,10 @@ Caddy routes by path (`/core/*` → core replicas, etc.), keeps the `Mcp-Method`
 
 Use the auth layers in stages:
 
-1. **Stage A — bearer token (Claude Code only).** A static token per server, checked in middleware.
+1. **Stage A — bearer token (Claude Code only).** A static token per server, checked in middleware
+   (`servers/core/src/atlas_core/auth.py`; `make up` registers `atlas-core` for you).
    ```bash
-   claude mcp add --transport http atlas-core https://mcp-lab.<domain>/core/mcp \
+   claude mcp add --transport http atlas-core https://<ip-with-dashes>.sslip.io/core/mcp \
      --header "Authorization: Bearer $ATLAS_CORE_TOKEN"
    claude mcp add --transport http atlas-tasks  https://mcp-lab.<domain>/tasks/mcp  --header "..."
    claude mcp add --transport http atlas-skills https://mcp-lab.<domain>/skills/mcp --header "..."

@@ -1,0 +1,76 @@
+name: ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: servers/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run pytest -q
+      - run: uvx ruff check --select F,I,E --line-length 120 src tests
+
+  image:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04-arm # native arm64 build for the t4g instance
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: servers/core
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ghcr.io/indiagator/mcp-demo-core:${{ github.sha }}
+            ghcr.io/indiagator/mcp-demo-core:latest
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
+  deploy:
+    needs: image
+    runs-on: ubuntu-latest
+    if: vars.AWS_DEPLOY_ROLE_ARN != ''
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC -> AWS, no stored AWS keys
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-south-1
+      - uses: astral-sh/setup-uv@v6
+      - name: Deploy (skipped when the lab instance is stopped)
+        id: deploy
+        run: |
+          out=$(infra/scripts/lab.sh deploy "${GITHUB_SHA}")
+          echo "$out"
+          grep -q '^MCP_URL=' <<<"$out" && echo "deployed=true" >> "$GITHUB_OUTPUT" || true
+      - name: Smoke test the live server
+        if: steps.deploy.outputs.deployed == 'true'
+        run: |
+          echo "::add-mask::$(aws ssm get-parameter --name /mcp-demo/ATLAS_CORE_TOKEN --with-decryption --query Parameter.Value --output text)"
+          infra/scripts/lab.sh smoke

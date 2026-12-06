@@ -27,6 +27,7 @@ so every replica holds the same rows. Baskets and tickets live in Redis.
 | Variable | Default | Notes |
 |---|---|---|
 | `REDIS_URL` | `redis://localhost:6379/0` | shared by all replicas |
+| `ATLAS_CORE_TOKEN` | **required** | bearer token (≥ 32 chars) checked on every path except `/healthz`; `ATLAS_AUTH_DISABLED=1` runs without auth locally |
 | `ATLAS_REQUEST_STATE_KEY` | per-process random key | **must be the same on every replica** (≥ 32 bytes, e.g. `secrets.token_hex(32)`), or an MRTR retry that lands on another replica is rejected |
 | `ATLAS_ALLOWED_HOSTS` | empty (DNS-rebinding check off) | comma-separated `Host` values, e.g. `mcp-lab.example.com` |
 | `ATLAS_DB_PATH` | `$TMPDIR/atlas.sqlite` | |

@@ -1,0 +1,43 @@
+# Lab stack. On EC2 (t4g.micro, 1 GB) this runs: caddy -> 2x core -> redis.
+# Locally: `docker compose up --build` with MCP_HOST=localhost (Caddy then uses its own local CA).
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      MCP_HOST: ${MCP_HOST:?set MCP_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [core]
+    mem_limit: 96m
+
+  core:
+    image: ${CORE_IMAGE:-ghcr.io/indiagator/mcp-demo-core:latest}
+    build: ./servers/core
+    restart: unless-stopped
+    deploy:
+      replicas: 2 # two replicas prove statelessness; raise on a bigger box
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      ATLAS_REQUEST_STATE_KEY: ${ATLAS_REQUEST_STATE_KEY:?set ATLAS_REQUEST_STATE_KEY}
+      ATLAS_CORE_TOKEN: ${ATLAS_CORE_TOKEN:?set ATLAS_CORE_TOKEN}
+      ATLAS_ALLOWED_HOSTS: ${MCP_HOST},${MCP_HOST}:*
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on: [redis]
+    mem_limit: 192m
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1", "--maxmemory", "48mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis_data:/data
+    mem_limit: 64m
+
+volumes:
+  caddy_data:
+  redis_data:
