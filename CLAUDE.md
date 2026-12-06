@@ -8,7 +8,7 @@ extensions and a custom vendor extension.
 Owner: Prateek (Tech Miristan). The lab doubles as teaching material for the
 Advanced Enterprise MCP course, so keep the code readable, commented and easy to demo.
 
-**Status:** greenfield. The layout in §1 is the *target*; none of it is built yet. Before
+**Status:** the layout in §1 is the *target*. Built so far: `servers/core` (tests pass; no compose/Caddy yet). Before
 running a command from this file, check that the files it needs exist. Remote:
 `origin` → https://github.com/indiagator/mcp-demo.git (branch `master`). Update this line as pieces land.
 

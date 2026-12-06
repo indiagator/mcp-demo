@@ -1,0 +1,31 @@
+[project]
+name = "atlas-core"
+version = "0.1.0"
+description = "Atlas Corp core MCP server (protocol 2026-07-28): stateless core, handles, MRTR, caching"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp>=2.3,<3",
+    "redis>=5.0",
+    "opentelemetry-sdk>=1.28",
+    "opentelemetry-exporter-otlp-proto-http>=1.28",
+]
+
+[project.scripts]
+atlas-core = "atlas_core.__main__:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "anyio>=4.9",
+    "fakeredis>=2.26",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/atlas_core"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
