@@ -9,8 +9,8 @@ Owner: Prateek (Tech Miristan). The lab doubles as teaching material for the
 Advanced Enterprise MCP course, so keep the code readable, commented and easy to demo.
 
 **Status:** greenfield. The layout in §1 is the *target*; none of it is built yet. Before
-running a command from this file, check that the files it needs exist. Git is initialised
-but has no remote yet. Update this line as pieces land.
+running a command from this file, check that the files it needs exist. Remote:
+`origin` → https://github.com/indiagator/mcp-demo.git (branch `master`). Update this line as pieces land.
 
 ---
 
