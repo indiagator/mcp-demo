@@ -17,6 +17,9 @@ running a command from this file, check that the files it needs exist. Remote:
 
 ## 0. Ground rules for Claude Code in this repo
 
+- **Session lifecycle:** at the start of every session, follow [`startup.md`](startup.md) (`make up`).
+  When the user wraps up, follow [`shutdown.md`](shutdown.md) (`make down`).
+
 - **Target protocol version `2026-07-28`** unless a task says otherwise. Only `servers/legacy-v1`
   stays on `2025-11-25`, for side-by-side comparison.
 - **Check APIs before using them.** The v2 SDKs are new. Before writing SDK code, read the
