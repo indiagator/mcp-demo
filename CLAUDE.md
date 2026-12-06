@@ -19,6 +19,11 @@ running a command from this file, check that the files it needs exist. Remote:
 
 - **Session lifecycle:** at the start of every session, follow [`startup.md`](startup.md) (`make up`).
   When the user wraps up, follow [`shutdown.md`](shutdown.md) (`make down`).
+- **Work follows the AI-native SDLC playbook** (Claude Academy; see [`intent/README.md`](intent/README.md)).
+  Non-trivial work starts as `intent/NNN-name/intent.md` (from `intent/TEMPLATE.md`), then gets
+  `spec.md` (Design) and `plan.md` (approved plan-mode plan) before code. Three human gates, all the owner's:
+  intent accepted → spec approved → plan approved. "Record an intent" means write the intent.md, add it to
+  the index, and stop there. Before starting work, check whether an intent covers it and keep its `Status:` current.
 
 - **Target protocol version `2026-07-28`** unless a task says otherwise. Only `servers/legacy-v1`
   stays on `2025-11-25`, for side-by-side comparison.
@@ -75,6 +80,7 @@ mcp-demo/
 │   ├── smoke.py                # live smoke test (CI after deploy, and `make up`)
 │   ├── probe.py                # Python v2 Client: discover, list, call, custom extension requests
 │   └── loadtest.py             # round-robin / statelessness test across replicas
+├── intent/                     # AI-native SDLC: NNN-name/{intent,spec,plan}.md (see intent/README.md)
 ├── skills/                     # source SKILL.md folders served by servers/skills
 └── experiments/                # one markdown log per experiment (see §6)
 ```
@@ -220,6 +226,7 @@ Never expose an authless server publicly, except briefly behind an IP allowlist.
 - `server/discover` output is updated in the server's README.
 - An experiment log is added or updated when behaviour changed.
 - No secrets in the diff, and no new public ports.
+- If the change belongs to an intent, its `Status:` is updated, and plan.md still matches what was built.
 
 ## 8. References
 
