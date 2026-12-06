@@ -37,7 +37,10 @@ running a command from this file, check that the files it needs exist. Remote:
 - **Log to stderr and use OpenTelemetry**, not MCP logging. Pass `traceparent` / `tracestate` /
   `baggage` through `_meta`.
 - **Return tool lists in a fixed order**, and set sensible `ttlMs` / `cacheScope` on list and read results.
-- **Never commit secrets.** Use `.env` locally (gitignored) and SSM Parameter Store on EC2.
+- **Never commit secrets or account identifiers.** Use `.env` locally (gitignored) and SSM Parameter Store on EC2.
+  The repo and its CI logs are public: no AWS account ID, role/instance ARNs, instance IDs, live IPs/URLs or
+  tokens in files, commit messages or log output. Scripts look these up at run time; CI keeps the role ARN
+  in a GitHub secret and masks the live host before printing anything.
 - Ask before running anything that creates paid AWS resources or opens new ports.
 
 ---
@@ -152,7 +155,7 @@ forgotten `make down`. No CloudFront, load balancer, Elastic IP, NAT, domain or 
   (free for a public repo; the package must be public so the box can pull anonymously).
 
 ```bash
-make provision   # once: SSM params, IAM roles, SG (all free while idle); sets GitHub variable AWS_DEPLOY_ROLE_ARN
+make provision   # once: SSM params, IAM roles, SG (all free while idle); sets GitHub secret AWS_DEPLOY_ROLE_ARN
 make up          # session start: launch EC2 (~3 min), deploy latest, smoke-test, `claude mcp add atlas-core ...`
 make down        # session end: terminate EC2 + volume, remove the Claude Code entry
 make status | url | smoke | deploy

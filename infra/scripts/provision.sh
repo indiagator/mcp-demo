@@ -7,7 +7,7 @@
 #   - IAM role mcp-demo-github-deploy: assumable only by GitHub Actions on indiagator/mcp-demo master;
 #     may run commands on the lab instance only, and read the core token for the smoke test
 #   - Security group mcp-demo-sg: inbound 443 only (no SSH; shell access is SSM Session Manager)
-# Then sets the GitHub repo variable AWS_DEPLOY_ROLE_ARN. These are all free while unused.
+# Then sets the GitHub secret AWS_DEPLOY_ROLE_ARN and variable DEPLOY_ENABLED. These are all free while unused.
 # The EC2 instance itself is NOT created here: `make up` launches one per session, `make down` terminates it.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -101,9 +101,12 @@ else
 fi
 
 # ---- 5. Tell GitHub Actions which role to assume -----------------------------------------------
+# A secret, not a variable: the ARN holds the account ID, and secrets are masked in (public) logs.
 if command -v gh >/dev/null; then
-  gh variable set AWS_DEPLOY_ROLE_ARN --repo "$GITHUB_REPO" --body "arn:aws:iam::${ACCOUNT}:role/${DEPLOY_ROLE}"
-  echo "github  variable AWS_DEPLOY_ROLE_ARN set"
+  gh secret set AWS_DEPLOY_ROLE_ARN --repo "$GITHUB_REPO" --body "arn:aws:iam::${ACCOUNT}:role/${DEPLOY_ROLE}"
+  gh variable set DEPLOY_ENABLED --repo "$GITHUB_REPO" --body true
+  gh variable delete AWS_DEPLOY_ROLE_ARN --repo "$GITHUB_REPO" >/dev/null 2>&1 || true
+  echo "github  secret AWS_DEPLOY_ROLE_ARN + variable DEPLOY_ENABLED set"
 fi
 
 echo "done. Start a session with: make up"

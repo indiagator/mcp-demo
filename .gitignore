@@ -27,3 +27,21 @@ dist/
 # IDE (keep shared project settings, drop per-user state)
 .idea/workspace.xml
 .idea/shelf/
+
+# Anything that grants access to our AWS account or the live lab. Infra *scripts* are committed;
+# credentials, identifiers and live endpoints are not. Secrets live in SSM Parameter Store / GitHub secrets.
+.aws/
+credentials
+credentials.*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+*.kubeconfig
+# Claude Code: personal settings, and project-scope MCP config (it would hold the bearer token)
+.claude/settings.local.json
+.mcp.json
+# Local logs and scratch output (may contain live URLs or instance ids)
+*.log
