@@ -57,10 +57,14 @@ fi
 OIDC_ARN="arn:aws:iam::${ACCOUNT}:oidc-provider/token.actions.githubusercontent.com"
 aws iam get-open-id-connect-provider --open-id-connect-provider-arn "$OIDC_ARN" >/dev/null \
   || { echo "GitHub OIDC provider missing in this account" >&2; exit 1; }
+# GitHub may issue immutable subjects (repo:owner@ID/repo@ID:...), which survive renames and cannot be
+# claimed by a re-created repo of the same name. Ask GitHub which prefix this repo uses.
+SUB_PREFIX=$(gh api "repos/${GITHUB_REPO}/actions/oidc/customization/sub" --jq '.sub_claim_prefix // empty' 2>/dev/null || true)
+SUB_PREFIX=${SUB_PREFIX:-repo:${GITHUB_REPO}}
 TRUST="{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",
   \"Principal\":{\"Federated\":\"${OIDC_ARN}\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",
   \"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\",
-  \"token.actions.githubusercontent.com:sub\":\"repo:${GITHUB_REPO}:ref:refs/heads/master\"}}}]}"
+  \"token.actions.githubusercontent.com:sub\":\"${SUB_PREFIX}:ref:refs/heads/master\"}}}]}"
 if ! aws iam get-role --role-name "$DEPLOY_ROLE" >/dev/null 2>&1; then
   aws iam create-role --role-name "$DEPLOY_ROLE" --tags "$TAGS" --assume-role-policy-document "$TRUST" \
     --max-session-duration 3600 >/dev/null
